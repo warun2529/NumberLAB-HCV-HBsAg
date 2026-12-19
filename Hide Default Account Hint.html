@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>คัดกรองไวรัสตับอักเสบบีและซี — ระบบลงทะเบียนและบันทึกผล Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    // กำหนดฟอนต์ Prompt และ Inter สำหรับภาษาไทยและตัวเลข
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Prompt', 'Inter', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* รูปแบบสำหรับการพิมพ์บัตรคิว / ใบนำทางออกเลข Lab */
+    @media print {
+      body {
+        background: #ffffff !important;
+        padding: 0 !important;
+      }
+      body * {
+        visibility: hidden;
+      }
+      #print-ticket-area,
+      #print-ticket-area * {
+        visibility: visible;
+      }
+      #print-ticket-area {
+        position: fixed;
+        inset: 0;
+        margin: 16px auto;
+        max-width: 460px;
+        height: fit-content;
+        border: 2px dashed #0f766e !important;
+        background: #ffffff !important;
+        box-shadow: none !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full bg-gradient-to-br from-slate-100 via-slate-50 to-teal-50/40 text-slate-900 antialiased p-3 sm:p-5 lg:p-7">
+
+  <!-- กล่องแจ้งเตือน Toast -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none no-print"></div>
+
+  <!-- หน้าต่างเข้าสู่ระบบ (ตรวจสอบสิทธิ์จากชีต Users ใน Google Sheet) -->
+  <div
+    id="login-modal"
+    class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 no-print"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="login-modal-title"
+  >
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl ring-1 ring-slate-200 overflow-hidden">
+      <div class="bg-gradient-to-r from-slate-900 via-teal-900 to-teal-800 px-6 py-5 text-white">
+        <span class="inline-block rounded-full bg-white/15 px-3 py-0.5 text-xs font-medium text-teal-100">
+          HBV / HCV Screening
+        </span>
+        <h2 id="login-modal-title" class="mt-2 text-xl font-bold">เข้าสู่ระบบเจ้าหน้าที่</h2>
+        <p class="hidden mt-0.5 text-xs text-slate-200/90">ตรวจสอบสิทธิ์การใช้งานจาก Google Sheet (แท็บ Users)</p>
+      </div>
+
+      <form id="login-form" onsubmit="handleLoginSubmit(event)" class="p-6 space-y-4">
+        <div id="login-error-box" class="hidden rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"></div>
+
+        <div>
+          <label for="login-username" class="block text-xs font-semibold text-slate-700 mb-1.5">ชื่อผู้ใช้ (Username)</label>
+          <input
+            type="text"
+            id="login-username"
+            required
+            autocomplete="username"
+            placeholder="กรอกชื่อผู้ใช้"
+            class="w-full rounded-xl border border-slate-300 bg-slate-50/50 px-4 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
+
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-slate-700 mb-1.5">รหัสผ่าน (Password)</label>
+          <div class="relative">
+            <input
+              type="password"
+              id="login-password"
+              required
+              autocomplete="current-password"
+              placeholder="กรอกรหัสผ่าน"
+              class="w-full rounded-xl border border-slate-300 bg-slate-50/50 pl-4 pr-11 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+            />
+            <button
+              type="button"
+              onclick="toggleLoginPasswordVisibility()"
+              aria-label="แสดงหรือซ่อนรหัสผ่าน"
+              class="absolute inset-y-0 right-0 flex items-center px-3 text-slate-500 hover:text-teal-700 transition text-sm"
+            >
+              <span id="login-password-eye">👁️</span>
+            </button>
+          </div>
+          <p class="hidden mt-1.5 text-[11px] text-slate-500">
+            บัญชีเริ่มต้น: <span class="font-mono font-semibold text-slate-700">admin</span> / <span class="font-mono font-semibold text-slate-700">1234</span>
+          </p>
+        </div>
+
+        <button
+          type="submit"
+          id="login-submit-btn"
+          class="w-full rounded-xl bg-teal-600 hover:bg-teal-700 active:scale-[0.99] px-4 py-3 text-sm font-bold text-white shadow-md shadow-teal-700/20 transition"
+        >
+          เข้าสู่ระบบ
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <main class="mx-auto w-full max-w-6xl min-h-[calc(100vh-2rem)] sm:min-h-[calc(100vh-3.5rem)] rounded-3xl bg-white shadow-xl shadow-slate-900/5 ring-1 ring-slate-200/90 overflow-hidden flex flex-col">
+
+    <!-- ส่วนหัวแอป -->
+    <header class="bg-gradient-to-r from-slate-900 via-teal-900 to-teal-800 px-5 py-5 sm:px-8 sm:py-6 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+      <div class="text-left">
+        <div class="mb-1.5 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-0.5 text-xs font-medium tracking-wide text-teal-100 ring-1 ring-white/15 backdrop-blur-sm">
+          <span>HBV / HCV Screening</span>
+          <span class="opacity-60">•</span>
+          <span>รันเลข Lab อัตโนมัติ</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight text-white">คัดกรองไวรัสตับอักเสบบีและซี</h1>
+        <p class="mt-1 text-xs sm:text-sm text-slate-200/95">
+          ค้นหาและรันเลข Lab ได้จาก "รายชื่อ" หรือ "เลขบัตรประชาชน 13 หลัก" อย่างใดอย่างหนึ่งทันที
+        </p>
+      </div>
+      <div class="flex items-center gap-3 self-start md:self-center rounded-2xl bg-white/10 px-4 py-2.5 backdrop-blur-sm ring-1 ring-white/20 shadow-inner">
+        <span class="text-xs font-medium text-teal-100">เลข Lab ถัดไป</span>
+        <strong id="next-lab-preview" class="font-mono text-base sm:text-lg font-bold tracking-wide text-red-400">HEP69-0001</strong>
+      </div>
+    </header>
+
+    <!-- แถบสถานะการเชื่อมโยง GS -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-4 py-3 sm:px-6 border-b border-slate-200 text-xs text-slate-700 no-print">
+      <span class="font-semibold text-slate-800 flex items-center gap-1.5">
+        <span>🧑‍⚕️</span>
+        <span>จุดลงทะเบียนและออกเลข Lab</span>
+      </span>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="current-user-badge" class="hidden rounded-full bg-teal-100 px-3 py-1 text-xs font-semibold text-teal-900"></span>
+        <button
+          type="button"
+          onclick="exportLabRecordsToExcel()"
+          class="rounded-full border border-emerald-600/35 bg-emerald-50 hover:bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 transition"
+        >
+          📊 ส่งออก Excel
+        </button>
+        <button
+          type="button"
+          id="logout-btn"
+          onclick="logoutUser()"
+          class="hidden rounded-full border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300 px-3 py-1 text-xs font-semibold text-slate-700 transition"
+        >
+          ออกจากระบบ
+        </button>
+      </div>
+    </div>
+
+    <!-- ส่วนลงทะเบียนและรันเลข Lab (Kiosk) -->
+    <section id="section-kiosk" class="p-5 sm:p-8 space-y-6 flex-1">
+      <div class="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold text-slate-900">ค้นหารายชื่อ / ออกเลข Lab ทันที</h2>
+            <p class="text-xs text-slate-500">
+              รายชื่อในระบบ: <strong id="target-count-label" class="text-teal-700">0</strong> รายการ
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick="toggleAllTargetsPopup()"
+              class="rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition"
+            >
+              ดูรายชื่อทั้งหมด
+            </button>
+            <button
+              type="button"
+              onclick="syncAllFromGas(true)"
+              class="rounded-xl border border-teal-600/35 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-semibold text-teal-800 transition"
+            >
+              🔄 ดึงข้อมูลจาก GS
+            </button>
+          </div>
+        </div>
+
+        <div class="relative">
+          <label for="target-filter" class="block text-xs font-semibold text-slate-700 mb-1.5">
+            ชื่อ - นามสกุล / เลขบัตรประชาชน 13 หลัก / เลข Lab
+          </label>
+          <input
+            type="text"
+            id="target-filter"
+            oninput="handleTargetNameTyping()"
+            onfocus="handleTargetNameFocus()"
+            onkeydown="if (event.key === 'Enter') { event.preventDefault(); issueLabFromSelectedTarget(); }"
+            placeholder="พิมพ์ชื่อ - นามสกุล หรือเลขบัตรประชาชน 13 หลัก..."
+            class="w-full rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-sm sm:text-base font-medium text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+          <div
+            id="target-match-popup"
+            class="hidden absolute left-0 right-0 top-full mt-1.5 z-40 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl divide-y divide-slate-100"
+          ></div>
+        </div>
+
+        <div id="no-match-new-patient-box" class="hidden rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs sm:text-sm text-amber-950">
+            ไม่พบ "<strong id="no-match-typed-name"></strong>" ในระบบ — สามารถลงทะเบียนเป็นผู้รับบริการรายใหม่ได้ทันที
+          </div>
+          <button
+            type="button"
+            onclick="openNewPatientModal()"
+            class="rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 py-2 text-xs font-bold text-white transition"
+          >
+            + ลงทะเบียนรายใหม่
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="kiosk-age" class="block text-xs font-semibold text-slate-700 mb-1">อายุ (ปี)</label>
+            <input
+              type="number"
+              id="kiosk-age"
+              min="1"
+              max="120"
+              placeholder="ไม่บังคับ"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+            />
+          </div>
+          <div>
+            <label for="kiosk-contact" class="block text-xs font-semibold text-slate-700 mb-1">การติดต่อ / แจ้งผล</label>
+            <div class="flex gap-1.5">
+              <input
+                type="text"
+                id="kiosk-contact"
+                placeholder="เบอร์โทร หรือ รอฟังผลหน้างาน"
+                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+              />
+              <button
+                type="button"
+                onclick="applyKioskWalkInContact()"
+                class="shrink-0 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-2 text-xs font-medium text-slate-700"
+              >
+                หน้างาน
+              </button>
+              <button
+                type="button"
+                onclick="applyKioskPhoneLinePreset()"
+                class="shrink-0 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-2 text-xs font-medium text-slate-700"
+              >
+                LINE
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-4 pt-1">
+          <div class="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-700">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" name="kiosk-test" value="ไวรัสตับอักเสบบี (HBsAg)" checked class="rounded text-teal-600 focus:ring-teal-500" />
+              <span>ไวรัสตับอักเสบบี (HBsAg)</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" name="kiosk-test" value="ไวรัสตับอักเสบซี (Anti-HCV)" checked class="rounded text-teal-600 focus:ring-teal-500" />
+              <span>ไวรัสตับอักเสบซี (Anti-HCV)</span>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onclick="issueLabFromSelectedTarget()"
+            class="w-full sm:w-auto rounded-2xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] px-6 py-3.5 text-sm sm:text-base font-bold text-white shadow-lg shadow-teal-700/20 transition flex items-center justify-center gap-2"
+          >
+            <span>⚡</span>
+            <span>รันเลข Lab ทันที</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ตารางรายชื่อจาก Google Sheet (ซ่อนไว้เพื่อความเป็นส่วนตัว) -->
+      <div class="hidden rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">
+              รายชื่อจาก Google Sheet (<span id="gs-sheet-name-label" class="text-teal-700">Registrations</span>)
+            </h3>
+            <p id="gs-records-count-label" class="text-xs text-slate-500">ออกเลข Lab แล้ว 0 / 0 รายการ</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto rounded-xl border border-slate-200">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold text-slate-600">
+              <tr>
+                <th class="py-2.5 px-3.5">ชื่อ - สกุล</th>
+                <th class="py-2.5 px-3.5">เลขบัตร ปชช.</th>
+                <th class="py-2.5 px-3.5">เลข Lab / สถานะ</th>
+                <th class="py-2.5 px-3.5 text-right">ดำเนินการ</th>
+              </tr>
+            </thead>
+            <tbody id="gs-targets-tbody" class="divide-y divide-slate-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- บัตรคิว / ใบนำทางออกเลข Lab (แสดงซ้อนทับเมื่อออกเลข Lab สำเร็จ) -->
+  <div
+    id="section-ticket"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs p-3 sm:p-5"
+  >
+    <div id="print-ticket-area" class="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl ring-2 ring-teal-600/30 space-y-4">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
+        <div>
+          <span class="inline-block rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-semibold text-teal-800">
+            บัตรคิวเจาะเลือด / ออกเลข Lab
+          </span>
+          <div id="ticket-dup-badge" class="hidden mt-1 inline-block rounded-full bg-rose-100 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+            เลข Lab เดิม (ออกไปแล้ว)
+          </div>
+          <div id="ticket-lab-id" class="mt-1 font-mono text-3xl font-bold text-teal-800">HEP69-0001</div>
+        </div>
+        <div id="ticket-time" class="text-right text-xs text-slate-500">-</div>
+      </div>
+
+      <div class="space-y-1.5 text-sm">
+        <div class="font-bold text-slate-900 text-base">
+          <span id="ticket-name">-</span>
+          <span id="ticket-meta" class="text-xs font-normal text-slate-500"></span>
+        </div>
+        <div class="text-xs text-slate-600">เลขบัตร ปชช.: <span id="ticket-cid" class="font-mono font-semibold">-</span></div>
+        <div class="text-xs text-slate-600">รายการตรวจ: <span id="ticket-tests" class="font-medium text-slate-800">-</span></div>
+        <div class="text-xs text-slate-600">การติดต่อ: <span id="ticket-contact" class="font-medium text-slate-800">-</span></div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-2 no-print">
+        <button
+          type="button"
+          onclick="window.print()"
+          class="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-800 transition"
+        >
+          🖨️ พิมพ์บัตรคิว
+        </button>
+        <button
+          type="button"
+          onclick="registerNextPatient()"
+          class="rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2.5 text-sm font-bold text-white transition"
+        >
+          รายถัดไป
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ป๊อปอัปลงทะเบียนผู้รับบริการรายใหม่ -->
+  <div
+    id="new-patient-modal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5 no-print"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="new-patient-modal-title"
+  >
+    <div class="w-full max-w-lg rounded-3xl bg-white shadow-2xl ring-2 ring-amber-400/80 overflow-hidden">
+      <div class="bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 px-5 py-4 sm:px-6 text-white flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-xl font-bold ring-1 ring-white/30">
+            🆕
+          </span>
+          <div>
+            <span class="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide">
+              ไม่พบรายชื่อหรือเลขบัตรในระบบ
+            </span>
+            <h2 id="new-patient-modal-title" class="mt-1 text-lg sm:text-xl font-bold leading-snug">
+              ลงทะเบียนผู้รับบริการรายใหม่
+            </h2>
+            <p class="text-xs text-amber-50/95">
+              กรอกชื่อ หรือเลขบัตรประชาชน และยืนยันเพื่อออกเลข Lab ต่อเนื่องทันที
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick="closeNewPatientModal()"
+          aria-label="ปิดหน้าต่าง"
+          class="rounded-xl bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-sm font-bold text-white transition"
+        >
+          ✕
+        </button>
+      </div>
+
+      <form id="modal-new-patient-form" onsubmit="submitNewPatientFromModal(event)" class="p-5 sm:p-6 space-y-4">
+        <div class="rounded-2xl bg-amber-50/90 border border-amber-200 px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm">
+          <span class="font-medium text-amber-950">เลข Lab ที่จะออกให้รายใหม่:</span>
+          <span id="modal-next-lab-id" class="font-mono text-base sm:text-lg font-bold text-teal-800 bg-white px-3 py-1 rounded-xl ring-1 ring-teal-600/25">
+            HEP69-0001
+          </span>
+        </div>
+
+        <div>
+          <label for="modal-new-name" class="block text-sm font-semibold text-slate-800 mb-1">
+            ชื่อ - นามสกุล ผู้รับบริการรายใหม่
+          </label>
+          <input
+            type="text"
+            id="modal-new-name"
+            placeholder="กรอกชื่อ - นามสกุล (หรือกรอกแค่เลขบัตรด้านล่างก็ได้)"
+            class="w-full rounded-xl border-2 border-amber-300 bg-white px-3.5 py-2.5 text-sm sm:text-base font-medium text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div>
+            <label for="modal-new-cid" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+              เลขบัตรประชาชน 13 หลัก
+            </label>
+            <input
+              type="tel"
+              id="modal-new-cid"
+              maxlength="13"
+              inputmode="numeric"
+              placeholder="ตัวเลข 13 หลัก"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-mono text-slate-900 placeholder:font-sans focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+            />
+          </div>
+          <div>
+            <label for="modal-new-age" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+              อายุ (ปี)
+            </label>
+            <input
+              type="number"
+              id="modal-new-age"
+              min="1"
+              max="120"
+              inputmode="numeric"
+              placeholder="เช่น 65"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+            />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 border border-slate-200/80 text-xs">
+          <span class="text-slate-600">ทางลัดกรอกข้อมูลเร็ว:</span>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onclick="applyQuickAgePreset(60)"
+              class="rounded-lg border border-slate-300 bg-white hover:bg-teal-50 hover:border-teal-500 px-2.5 py-1 font-medium text-slate-700 transition"
+            >
+              60 ปี
+            </button>
+            <button
+              type="button"
+              onclick="applyQuickAgePreset(65)"
+              class="rounded-lg border border-slate-300 bg-white hover:bg-teal-50 hover:border-teal-500 px-2.5 py-1 font-medium text-slate-700 transition"
+            >
+              65 ปี
+            </button>
+            <button
+              type="button"
+              onclick="applyDefaultWalkInContact()"
+              class="rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 px-2.5 py-1 font-semibold text-teal-800 transition"
+            >
+              รอฟังผลหน้างาน
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label for="modal-new-contact" class="block text-xs sm:text-sm font-medium text-slate-700 mb-1">
+            เบอร์โทรศัพท์ / ช่องทางแจ้งผล
+          </label>
+          <input
+            type="text"
+            id="modal-new-contact"
+            placeholder="เช่น 08x-xxx-xxxx หรือ รอฟังผลหน้างาน"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+          />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-700 pt-1">
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="modal-test" value="ไวรัสตับอักเสบบี (HBsAg)" checked class="rounded text-teal-600 focus:ring-teal-500" />
+            <span>ไวรัสตับอักเสบบี (HBsAg)</span>
+          </label>
+          <label class="inline-flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" name="modal-test" value="ไวรัสตับอักเสบซี (Anti-HCV)" checked class="rounded text-teal-600 focus:ring-teal-500" />
+            <span>ไวรัสตับอักเสบซี (Anti-HCV)</span>
+          </label>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+          <button
+            type="button"
+            onclick="closeNewPatientModal()"
+            class="w-full rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 transition"
+          >
+            ยกเลิก
+          </button>
+          <button
+            type="submit"
+            class="w-full rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition flex items-center justify-center gap-1.5"
+          >
+            <span>⚡</span>
+            <span>ยืนยันและออกเลข Lab</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ป๊อปอัปแจ้งเตือนเมื่อเลข Lab นี้ถูกออกไปแล้ว (ห้ามรันเลขซ้ำ พร้อมแสดงชื่อเจ้าของเลข) -->
+  <div
+    id="duplicate-lab-modal"
+    class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-3 sm:p-5 no-print"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="duplicate-lab-modal-title"
+  >
+    <div class="w-full max-w-md rounded-3xl bg-white shadow-2xl ring-2 ring-rose-400/90 overflow-hidden">
+      <div class="bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 px-5 py-4 sm:px-6 text-white flex items-start justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-xl font-bold ring-1 ring-white/30">
+            ⚠️
+          </span>
+          <div>
+            <span class="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide">
+              ป้องกันการออกเลข Lab ซ้ำ
+            </span>
+            <h2 id="duplicate-lab-modal-title" class="mt-1 text-lg sm:text-xl font-bold leading-snug">
+              เลข Lab นี้ออกไปแล้ว
+            </h2>
+            <p class="text-xs text-rose-50/95">
+              ระบบไม่ออกเลขซ้ำ กรุณาตรวจสอบข้อมูลเจ้าของเลข Lab ด้านล่าง
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick="closeDuplicateLabModal()"
+          aria-label="ปิดหน้าต่าง"
+          class="rounded-xl bg-white/15 hover:bg-white/25 px-2.5 py-1.5 text-sm font-bold text-white transition"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-4">
+        <div class="rounded-2xl bg-rose-50 border border-rose-200 p-4 text-center space-y-1">
+          <div class="text-xs font-semibold text-rose-700">หมายเลข Lab ที่ออกไปแล้ว</div>
+          <div id="dup-modal-lab-id" class="font-mono text-2xl sm:text-3xl font-bold text-rose-900">
+            HEP69-0001
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-50 border border-slate-200/90 p-4 space-y-2 text-xs sm:text-sm">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-slate-500 shrink-0">ชื่อ - นามสกุล:</span>
+            <strong id="dup-modal-name" class="text-slate-900 text-right text-sm sm:text-base">-</strong>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500">เลขบัตร ปชช.:</span>
+            <span id="dup-modal-cid" class="font-mono font-semibold text-slate-800">-</span>
+          </div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-500">เวลาที่ออกเลข:</span>
+            <span id="dup-modal-time" class="font-medium text-slate-700">-</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <button
+            type="button"
+            onclick="closeDuplicateLabModal()"
+            class="w-full rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 transition"
+          >
+            ปิดหน้าต่าง
+          </button>
+          <button
+            type="button"
+            onclick="viewTicketFromDuplicateModal()"
+            class="w-full rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition"
+          >
+            ดูบัตรคิวเดิม
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEYS = {
+      RECORDS: 'HEP69_SCREENING_RECORDS_V1',
+      TARGETS: 'HEP69_SCREENING_TARGETS_V1',
+      SEQ: 'HEP69_SCREENING_SEQ_V1',
+      GAS_URL: 'HEP69_GAS_WEB_APP_URL',
+      AUTH_USER: 'HEP69_AUTH_USER_V1',
+    };
+
+    const DEFAULT_GAS_WEB_APP_URL =
+      'https://script.google.com/macros/s/AKfycbz1FVoqgsDegMHT3hoYmc7RO7jHVdiHrF8k21NARc6l61WsSQfjUAxITSkGTJLxo3Rx/exec';
+
+    window.GAS_WEB_APP_URL = DEFAULT_GAS_WEB_APP_URL;
+    try {
+      localStorage.setItem(STORAGE_KEYS.GAS_URL, DEFAULT_GAS_WEB_APP_URL);
+    } catch (_) {}
+
+    const LAB_PREFIX = 'HEP69';
+    const START_LAB_SEQ = 1;
+    let activeFetchController = null;
+    let activeLoadRunId = 0;
+
+    let appState = {
+      targetList: [],
+      records: [],
+      nextSeq: START_LAB_SEQ,
+      selectedTarget: null,
+      currentTicket: null,
+      duplicateModalRecord: null,
+      showAllTargets: false,
+      activeSheetName: 'Registrations',
+    };
+
+    function getGasWebAppUrl() {
+      try {
+        if (typeof window.GAS_WEB_APP_URL === 'string' && window.GAS_WEB_APP_URL.trim()) {
+          return window.GAS_WEB_APP_URL.trim();
+        }
+        const stored = localStorage.getItem(STORAGE_KEYS.GAS_URL);
+        if (stored && stored.trim()) return stored.trim();
+      } catch (_) {}
+      return DEFAULT_GAS_WEB_APP_URL;
+    }
+
+    function updateGasBadge(text, status = 'ready') {
+      const badge = document.getElementById('gas-sync-badge');
+      if (!badge) return;
+      const styles = {
+        ready: 'bg-teal-100 text-teal-800',
+        syncing: 'bg-amber-100 text-amber-800',
+        connected: 'bg-emerald-100 text-emerald-800',
+        offline: 'bg-slate-200 text-slate-700',
+      };
+      badge.className = `rounded-full px-3 py-1 text-xs font-medium transition ${styles[status] || styles.ready}`;
+      badge.textContent = text;
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const colors = {
+        success: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+        warn: 'border-amber-300 bg-amber-50 text-amber-950',
+        error: 'border-rose-300 bg-rose-50 text-rose-900',
+        info: 'border-teal-300 bg-teal-50 text-teal-950',
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-lg transition-all ${colors[type] || colors.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 250);
+      }, 3600);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function normalizeCid(raw) {
+      return String(raw || '').replace(/\D/g, '').trim();
+    }
+
+    function getThaiTimestamp() {
+      try {
+        return new Date().toLocaleString('th-TH', {
+          timeZone: 'Asia/Bangkok',
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } catch (_) {
+        return new Date().toISOString();
+      }
+    }
+
+    function getTodayDateKey() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function formatLabId(seqNum) {
+      const n = Math.max(START_LAB_SEQ, Number(seqNum) || START_LAB_SEQ);
+      return `${LAB_PREFIX}-${String(n).padStart(4, '0')}`;
+    }
+
+    function syncNextSeqWithRecords() {
+      let maxSeq = 0;
+      const pattern = new RegExp(`^${LAB_PREFIX}-(\\d+)$`, 'i');
+      const scanLabId = (val) => {
+        const match = String(val || '').trim().toUpperCase().match(pattern);
+        if (match) {
+          const parsed = parseInt(match[1], 10);
+          if (!Number.isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
+        }
+      };
+      appState.records.forEach((rec) => scanLabId(rec?.labId));
+      appState.targetList.forEach((tgt) => scanLabId(tgt?.labId));
+      appState.nextSeq = Math.max(START_LAB_SEQ, Number(appState.nextSeq) || START_LAB_SEQ, maxSeq + 1);
+    }
+
+    function normalizeTargetItem(raw, index = 0) {
+      if (!raw || typeof raw !== 'object') return null;
+      const fullName = String(raw.fullName || raw.name || raw['ชื่อ - สกุล'] || '').trim();
+      const cid = normalizeCid(raw.cid || raw['เลขบัตรประชาชน'] || '');
+      const labId = String(raw.labId || raw['เลข Lab'] || '').trim().toUpperCase();
+      if (!fullName && !cid && !labId) return null;
+      return {
+        id: String(raw.id || `tgt_${index}_${cid || fullName}`),
+        fullName: fullName || (cid ? `ผู้รับบริการ (${cid})` : '-'),
+        cid,
+        age: String(raw.age || raw['อายุ'] || '').trim(),
+        address: String(raw.address || raw['ที่อยู่'] || '').trim(),
+        contact: String(raw.contact || raw['การติดต่อ / แจ้งผล'] || '').trim(),
+        labId,
+      };
+    }
+
+    function normalizeRecordItem(raw, index = 0) {
+      const base = normalizeTargetItem(raw, index);
+      if (!base) return null;
+      const tests = Array.isArray(raw.tests)
+        ? raw.tests
+        : String(raw.tests || '')
+            .split(',')
+            .map((t) => t.trim())
+            .filter(Boolean);
+      return {
+        ...base,
+        tests: tests.length ? tests : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'],
+        isNewPatient: Boolean(raw.isNewPatient),
+        registeredAt: String(raw.registeredAt || '').trim() || getThaiTimestamp(),
+      };
+    }
+
+    function loadLocalState() {
+      try {
+        const savedTargets = localStorage.getItem(STORAGE_KEYS.TARGETS);
+        const savedRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
+        const savedSeq = localStorage.getItem(STORAGE_KEYS.SEQ);
+        if (savedTargets) {
+          const parsed = JSON.parse(savedTargets);
+          if (Array.isArray(parsed)) appState.targetList = parsed.map(normalizeTargetItem).filter(Boolean);
+        }
+        if (savedRecords) {
+          const parsed = JSON.parse(savedRecords);
+          if (Array.isArray(parsed)) appState.records = parsed.map(normalizeRecordItem).filter(Boolean);
+        }
+        if (savedSeq) {
+          const parsedSeq = parseInt(savedSeq, 10);
+          if (!Number.isNaN(parsedSeq) && parsedSeq >= START_LAB_SEQ) appState.nextSeq = parsedSeq;
+        }
+        syncNextSeqWithRecords();
+      } catch (err) {
+        console.error('loadLocalState error:', err);
+      }
+    }
+
+    function updateTargetCountLabel() {
+      const countEl = document.getElementById('target-count-label');
+      if (countEl) countEl.textContent = String(appState.targetList.length);
+      const sheetLabel = document.getElementById('gs-sheet-name-label');
+      if (sheetLabel) sheetLabel.textContent = appState.activeSheetName || 'Registrations';
+      const recCountEl = document.getElementById('gs-records-count-label');
+      if (recCountEl) {
+        const issuedCount = appState.targetList.filter((t) => Boolean(t.labId)).length;
+        recCountEl.textContent = `ออกเลข Lab แล้ว ${issuedCount} / ${appState.targetList.length} รายการ`;
+      }
+    }
+
+    function refreshNextLabPreview() {
+      syncNextSeqWithRecords();
+      const formatted = formatLabId(appState.nextSeq);
+      const headerEl = document.getElementById('next-lab-preview');
+      if (headerEl) headerEl.textContent = formatted;
+      const modalEl = document.getElementById('modal-next-lab-id');
+      if (modalEl) modalEl.textContent = formatted;
+    }
+
+    function persistLocalState() {
+      try {
+        syncNextSeqWithRecords();
+        localStorage.setItem(STORAGE_KEYS.TARGETS, JSON.stringify(appState.targetList));
+        localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(appState.records));
+        localStorage.setItem(STORAGE_KEYS.SEQ, String(appState.nextSeq));
+      } catch (_) {}
+      updateTargetCountLabel();
+      refreshNextLabPreview();
+      renderGsTargetsTable();
+    }
+
+    /**
+     * คืนค่ารายการตรวจที่ถูกติ๊กเลือกจากกลุ่ม checkbox
+     */
+    function getSelectedTests(checkboxName) {
+      const checked = Array.from(document.querySelectorAll(`input[name="${checkboxName}"]:checked`))
+        .map((el) => String(el.value || '').trim())
+        .filter(Boolean);
+      return checked.length ? checked : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'];
+    }
+    window.getSelectedTests = getSelectedTests;
+
+    function filterTargets(query) {
+      const q = String(query || '').trim().toLowerCase();
+      const qDigits = normalizeCid(query);
+      if (!q) return appState.targetList.slice(0, 50);
+      return appState.targetList.filter((item) => {
+        const nameMatch = String(item.fullName || '').toLowerCase().includes(q);
+        const cidMatch = qDigits ? normalizeCid(item.cid).includes(qDigits) : false;
+        const labMatch = String(item.labId || '').toLowerCase().includes(q);
+        return nameMatch || cidMatch || labMatch;
+      });
+    }
+
+    function hideTargetMatchPopup() {
+      const popup = document.getElementById('target-match-popup');
+      if (popup) popup.classList.add('hidden');
+      appState.showAllTargets = false;
+    }
+
+    function renderTargetMatchPopup(items) {
+      const popup = document.getElementById('target-match-popup');
+      if (!popup) return;
+      if (!items || items.length === 0) {
+        popup.classList.add('hidden');
+        return;
+      }
+      popup.innerHTML = items
+        .slice(0, 40)
+        .map((item) => {
+          const safeId = escapeHtml(item.id);
+          const safeName = escapeHtml(item.fullName);
+          const safeCid = escapeHtml(item.cid || 'ไม่มีเลขบัตร');
+          const labBadge = item.labId
+            ? `<span class="rounded-lg bg-emerald-100 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">${escapeHtml(item.labId)} (ออกแล้ว)</span>`
+            : `<span class="rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">รอออกเลข</span>`;
+          return `
+            <button
+              type="button"
+              onclick="selectTargetFromPopup('${safeId}')"
+              class="w-full text-left px-4 py-2.5 hover:bg-teal-50/80 transition flex items-center justify-between gap-2"
+            >
+              <div>
+                <div class="text-xs sm:text-sm font-semibold text-slate-900">${safeName}</div>
+                <div class="text-[11px] font-mono text-slate-500">${safeCid}${item.address ? ` • ${escapeHtml(item.address)}` : ''}</div>
+              </div>
+              <div class="shrink-0">${labBadge}</div>
+            </button>
+          `;
+        })
+        .join('');
+      popup.classList.remove('hidden');
+    }
+
+    function selectTargetFromPopup(targetId) {
+      const target = appState.targetList.find((t) => String(t.id) === String(targetId));
+      if (!target) return;
+      appState.selectedTarget = target;
+      const inputEl = document.getElementById('target-filter');
+      if (inputEl) inputEl.value = target.fullName;
+      const contactEl = document.getElementById('kiosk-contact');
+      if (contactEl && !contactEl.value.trim() && target.contact) contactEl.value = target.contact;
+      const ageEl = document.getElementById('kiosk-age');
+      if (ageEl && !ageEl.value.trim() && target.age) ageEl.value = target.age;
+      document.getElementById('no-match-new-patient-box')?.classList.add('hidden');
+      hideTargetMatchPopup();
+    }
+
+    function handleTargetNameTyping() {
+      appState.selectedTarget = null;
+      const inputEl = document.getElementById('target-filter');
+      const query = (inputEl?.value || '').trim();
+      const noMatchBox = document.getElementById('no-match-new-patient-box');
+      const noMatchNameEl = document.getElementById('no-match-typed-name');
+
+      if (!query) {
+        hideTargetMatchPopup();
+        if (noMatchBox) noMatchBox.classList.add('hidden');
+        return;
+      }
+
+      const matches = filterTargets(query);
+      if (matches.length > 0) {
+        renderTargetMatchPopup(matches);
+        if (noMatchBox) noMatchBox.classList.add('hidden');
+      } else {
+        hideTargetMatchPopup();
+        if (noMatchNameEl) noMatchNameEl.textContent = query;
+        if (noMatchBox) noMatchBox.classList.remove('hidden');
+      }
+    }
+
+    function handleTargetNameFocus() {
+      const query = (document.getElementById('target-filter')?.value || '').trim();
+      if (query) {
+        const matches = filterTargets(query);
+        if (matches.length > 0) renderTargetMatchPopup(matches);
+      }
+    }
+
+    function toggleAllTargetsPopup() {
+      const popup = document.getElementById('target-match-popup');
+      if (!popup) return;
+      if (!popup.classList.contains('hidden') && appState.showAllTargets) {
+        hideTargetMatchPopup();
+        return;
+      }
+      if (!appState.targetList.length) {
+        showToast('ยังไม่มีรายชื่อในระบบ สามารถพิมพ์ชื่อใหม่แล้วกดรันเลข Lab ได้เลย', 'info');
+        return;
+      }
+      appState.showAllTargets = true;
+      renderTargetMatchPopup(appState.targetList);
+    }
+
+    function applyKioskWalkInContact() {
+      const el = document.getElementById('kiosk-contact');
+      if (el) el.value = 'รอฟังผลหน้างาน';
+    }
+
+    function applyKioskPhoneLinePreset() {
+      const el = document.getElementById('kiosk-contact');
+      if (el) {
+        el.value = 'โทรแจ้งผล / LINE: ';
+        el.focus();
+      }
+    }
+
+    function applyQuickAgePreset(ageVal) {
+      const el = document.getElementById('modal-new-age');
+      if (el) el.value = String(ageVal);
+    }
+
+    function applyDefaultWalkInContact() {
+      const el = document.getElementById('modal-new-contact');
+      if (el) el.value = 'รอฟังผลหน้างาน';
+    }
+
+    function openNewPatientModal(prefillQuery = '') {
+      refreshNextLabPreview();
+      const raw = String(prefillQuery || document.getElementById('target-filter')?.value || '').trim();
+      const digits = normalizeCid(raw);
+      const nameInput = document.getElementById('modal-new-name');
+      const cidInput = document.getElementById('modal-new-cid');
+      const contactInput = document.getElementById('modal-new-contact');
+      const kioskContact = (document.getElementById('kiosk-contact')?.value || '').trim();
+      const kioskAge = (document.getElementById('kiosk-age')?.value || '').trim();
+
+      if (nameInput) nameInput.value = digits.length >= 6 && digits.length === raw.replace(/[\s-]/g, '').length ? '' : raw;
+      if (cidInput) cidInput.value = digits.length >= 6 ? digits.slice(0, 13) : '';
+      if (contactInput) contactInput.value = kioskContact;
+      const modalAgeEl = document.getElementById('modal-new-age');
+      if (modalAgeEl && kioskAge) modalAgeEl.value = kioskAge;
+
+      const modal = document.getElementById('new-patient-modal');
+      if (modal) modal.classList.remove('hidden');
+      setTimeout(() => {
+        if (nameInput && !nameInput.value) nameInput.focus();
+        else if (cidInput && !cidInput.value) cidInput.focus();
+      }, 30);
+    }
+
+    function closeNewPatientModal() {
+      document.getElementById('new-patient-modal')?.classList.add('hidden');
+    }
+
+    function openDuplicateLabModal(record) {
+      if (!record) return;
+      appState.duplicateModalRecord = record;
+      const labEl = document.getElementById('dup-modal-lab-id');
+      const nameEl = document.getElementById('dup-modal-name');
+      const cidEl = document.getElementById('dup-modal-cid');
+      const timeEl = document.getElementById('dup-modal-time');
+
+      if (labEl) labEl.textContent = record.labId || '-';
+      if (nameEl) nameEl.textContent = record.fullName || '-';
+      if (cidEl) cidEl.textContent = record.cid || '-';
+      if (timeEl) timeEl.textContent = record.registeredAt || '-';
+
+      document.getElementById('duplicate-lab-modal')?.classList.remove('hidden');
+    }
+
+    function closeDuplicateLabModal() {
+      document.getElementById('duplicate-lab-modal')?.classList.add('hidden');
+    }
+
+    function viewTicketFromDuplicateModal() {
+      const rec = appState.duplicateModalRecord;
+      closeDuplicateLabModal();
+      if (rec) renderTicketView(rec, true);
+    }
+
+    function findExistingRecord(cid, fullName) {
+      const cleanC = normalizeCid(cid);
+      const cleanN = String(fullName || '').trim().toLowerCase();
+      return (
+        appState.records.find(
+          (r) =>
+            (cleanC && cleanC.length >= 5 && normalizeCid(r.cid) === cleanC) ||
+            (cleanN && String(r.fullName || '').trim().toLowerCase() === cleanN)
+        ) || null
+      );
+    }
+
+    function renderTicketView(record, isDuplicate = false) {
+      if (!record) return;
+      appState.currentTicket = record;
+
+      const labEl = document.getElementById('ticket-lab-id');
+      const timeEl = document.getElementById('ticket-time');
+      const nameEl = document.getElementById('ticket-name');
+      const cidEl = document.getElementById('ticket-cid');
+      const metaEl = document.getElementById('ticket-meta');
+      const testsEl = document.getElementById('ticket-tests');
+      const contactEl = document.getElementById('ticket-contact');
+      const dupBadge = document.getElementById('ticket-dup-badge');
+
+      if (labEl) labEl.textContent = record.labId || '-';
+      if (timeEl) timeEl.textContent = record.registeredAt || getThaiTimestamp();
+      if (nameEl) nameEl.textContent = record.fullName || '-';
+      if (cidEl) cidEl.textContent = record.cid || '-';
+      if (metaEl) {
+        const parts = [];
+        if (record.age) parts.push(`อายุ ${record.age} ปี`);
+        if (record.address) parts.push(`ที่อยู่: ${record.address}`);
+        metaEl.textContent = parts.length ? `• ${parts.join(' • ')}` : '';
+      }
+      if (testsEl) {
+        testsEl.textContent = Array.isArray(record.tests) ? record.tests.join(', ') : String(record.tests || '-');
+      }
+      if (contactEl) contactEl.textContent = record.contact || 'รอฟังผลหน้างาน';
+      if (dupBadge) dupBadge.classList.toggle('hidden', !isDuplicate);
+
+      // แสดงบัตรคิวเป็นป๊อปอัปซ้อนทับหน้าหลักโดยไม่สลับซ่อนหน้าค้นหา
+      document.getElementById('duplicate-lab-modal')?.classList.add('hidden');
+      document.getElementById('new-patient-modal')?.classList.add('hidden');
+      document.getElementById('section-ticket')?.classList.remove('hidden');
+    }
+
+    function registerNextPatient() {
+      appState.selectedTarget = null;
+      const filterEl = document.getElementById('target-filter');
+      if (filterEl) filterEl.value = '';
+      const contactEl = document.getElementById('kiosk-contact');
+      if (contactEl) contactEl.value = '';
+      const ageEl = document.getElementById('kiosk-age');
+      if (ageEl) ageEl.value = '';
+      document.getElementById('no-match-new-patient-box')?.classList.add('hidden');
+      hideTargetMatchPopup();
+
+      document.getElementById('section-ticket')?.classList.add('hidden');
+      document.getElementById('section-kiosk')?.classList.remove('hidden');
+      if (filterEl) filterEl.focus();
+    }
+
+    async function issueLabFromSelectedTarget() {
+      const inputEl = document.getElementById('target-filter');
+      const query = (inputEl?.value || '').trim();
+      const contactInput = (document.getElementById('kiosk-contact')?.value || '').trim();
+      const ageInput = (document.getElementById('kiosk-age')?.value || '').trim();
+      const tests =
+        typeof getSelectedTests === 'function'
+          ? getSelectedTests('kiosk-test')
+          : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'];
+
+      if (appState.selectedTarget) {
+        const tgt = appState.selectedTarget;
+        await issueLabAndSync({
+          fullName: tgt.fullName,
+          cid: tgt.cid,
+          age: ageInput || tgt.age,
+          address: tgt.address,
+          contact: contactInput || tgt.contact,
+          tests,
+          isNewPatient: false,
+        });
+        return;
+      }
+
+      if (!query) {
+        showToast('กรุณาพิมพ์ชื่อ - นามสกุล หรือ เลขบัตรประชาชน 13 หลัก', 'warn');
+        if (inputEl) inputEl.focus();
+        return;
+      }
+
+      const upperQuery = query.toUpperCase();
+      const matchedByLab =
+        appState.targetList.find((t) => String(t.labId || '').trim().toUpperCase() === upperQuery) ||
+        appState.records.find((r) => String(r.labId || '').trim().toUpperCase() === upperQuery);
+
+      if (matchedByLab && matchedByLab.labId) {
+        const existingRec = normalizeRecordItem(matchedByLab, 0);
+        openDuplicateLabModal(existingRec);
+        showToast(`เลข Lab ${existingRec.labId} ออกไปแล้ว (${existingRec.fullName})`, 'warn');
+        return;
+      }
+
+      const matches = filterTargets(query);
+      if (matches.length === 1) {
+        const tgt = matches[0];
+        await issueLabAndSync({
+          fullName: tgt.fullName,
+          cid: tgt.cid,
+          age: ageInput || tgt.age,
+          address: tgt.address,
+          contact: contactInput || tgt.contact,
+          tests,
+          isNewPatient: false,
+        });
+        return;
+      }
+
+      if (matches.length > 1) {
+        renderTargetMatchPopup(matches);
+        showToast(`พบ ${matches.length} รายชื่อที่ใกล้เคียง กรุณาเลือกรายชื่อจากรายการ`, 'info');
+        return;
+      }
+
+      openNewPatientModal(query);
+    }
+
+    async function syncRecordToGas(record) {
+      const gasUrl = getGasWebAppUrl();
+      if (!gasUrl) return null;
+
+      updateGasBadge('กำลังบันทึกเลข Lab ลง GS...', 'syncing');
+      const dateKey = getTodayDateKey();
+      const payload = { action: 'registerLab', dateKey, record };
+
+      try {
+        const res = await fetch(gasUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        });
+        if (res && res.ok) {
+          const data = await res.json();
+          if (data && data.ok) {
+            updateGasBadge('บันทึก Google Sheet สำเร็จ', 'connected');
+            return data;
+          }
+        }
+      } catch (_) {}
+
+      const jsonpRes = await callGasJsonp(
+        gasUrl,
+        {
+          action: 'registerLab',
+          dateKey,
+          payload: JSON.stringify(payload),
+        },
+        7000
+      );
+
+      if (jsonpRes && jsonpRes.ok) {
+        updateGasBadge('บันทึก Google Sheet สำเร็จ', 'connected');
+        return jsonpRes;
+      }
+
+      updateGasBadge('บันทึกในเครื่องแล้ว (รอซิงก์ GS)', 'offline');
+      return null;
+    }
+
+    async function issueLabAndSync({ fullName, cid, age, address, contact, tests, isNewPatient }) {
+      syncNextSeqWithRecords();
+      const cleanC = normalizeCid(cid);
+      const cleanN = String(fullName || '').trim() || (cleanC ? `ผู้รับบริการ (${cleanC})` : 'ผู้รับบริการ');
+
+      const existingTargetIdx = appState.targetList.findIndex(
+        (t) =>
+          (cleanC && cleanC.length >= 5 && normalizeCid(t.cid) === cleanC) ||
+          (cleanN && String(t.fullName || '').trim().toLowerCase() === cleanN.toLowerCase())
+      );
+      const existingRec = findExistingRecord(cleanC, cleanN);
+      const existingTarget = existingTargetIdx >= 0 ? appState.targetList[existingTargetIdx] : null;
+      const alreadyIssuedLabId = String(existingTarget?.labId || existingRec?.labId || '')
+        .trim()
+        .toUpperCase();
+
+      const isReusingExistingLab = Boolean(alreadyIssuedLabId);
+      const assignedLabId = isReusingExistingLab ? alreadyIssuedLabId : formatLabId(appState.nextSeq);
+
+      const newRecord = {
+        id: existingTarget?.id || existingRec?.id || `rec_${Date.now()}`,
+        labId: assignedLabId,
+        fullName: cleanN,
+        cid: cleanC || existingTarget?.cid || existingRec?.cid || '',
+        age: String(age || existingTarget?.age || existingRec?.age || '').trim(),
+        address: String(address || existingTarget?.address || existingRec?.address || '').trim(),
+        contact: String(contact || existingTarget?.contact || existingRec?.contact || '').trim() || 'รอฟังผลหน้างาน',
+        tests: tests && tests.length ? tests : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'],
+        isNewPatient: isReusingExistingLab ? false : Boolean(isNewPatient),
+        registeredAt: existingRec?.registeredAt || getThaiTimestamp(),
+      };
+
+      if (existingTargetIdx >= 0) {
+        appState.targetList[existingTargetIdx] = {
+          ...appState.targetList[existingTargetIdx],
+          fullName: newRecord.fullName,
+          cid: newRecord.cid,
+          age: newRecord.age,
+          address: newRecord.address,
+          contact: newRecord.contact,
+          labId: assignedLabId,
+        };
+      } else {
+        appState.targetList.unshift({
+          id: newRecord.id,
+          fullName: newRecord.fullName,
+          cid: newRecord.cid,
+          age: newRecord.age,
+          address: newRecord.address,
+          contact: newRecord.contact,
+          labId: assignedLabId,
+        });
+      }
+
+      const existingRecIdx = appState.records.findIndex(
+        (r) =>
+          (cleanC && cleanC.length >= 5 && normalizeCid(r.cid) === cleanC) ||
+          (cleanN && String(r.fullName || '').trim().toLowerCase() === cleanN.toLowerCase())
+      );
+      if (existingRecIdx >= 0) {
+        appState.records[existingRecIdx] = newRecord;
+      } else {
+        appState.records.unshift(newRecord);
+      }
+
+      if (!isReusingExistingLab) {
+        appState.nextSeq += 1;
+      }
+      persistLocalState();
+
+      let popupShownOnce = false;
+      if (isReusingExistingLab) {
+        openDuplicateLabModal(newRecord);
+        popupShownOnce = true;
+        showToast(`เลข Lab ${assignedLabId} ออกไปแล้ว (${newRecord.fullName}) — ห้ามรันเลขซ้ำ`, 'warn');
+      } else {
+        renderTicketView(newRecord, false);
+        popupShownOnce = true;
+      }
+
+      const gasRes = await syncRecordToGas(newRecord);
+      if (gasRes && gasRes.labId) {
+        const confirmedLabId = String(gasRes.labId).trim().toUpperCase();
+        const serverReused = Boolean(gasRes.reusedExistingLab) || isReusingExistingLab;
+        newRecord.labId = confirmedLabId;
+        if (gasRes.record && typeof gasRes.record === 'object') {
+          Object.assign(newRecord, normalizeRecordItem(gasRes.record, 0) || {});
+        }
+        const tIdx = appState.targetList.findIndex(
+          (t) => t.labId === assignedLabId || (cleanC && normalizeCid(t.cid) === cleanC) || t.fullName === cleanN
+        );
+        if (tIdx >= 0) appState.targetList[tIdx].labId = confirmedLabId;
+
+        if (typeof gasRes.nextSeq === 'number' && gasRes.nextSeq >= START_LAB_SEQ) {
+          appState.nextSeq = gasRes.nextSeq;
+        }
+        persistLocalState();
+
+        if (serverReused) {
+          if (!isReusingExistingLab) {
+            document.getElementById('section-ticket')?.classList.add('hidden');
+            openDuplicateLabModal(newRecord);
+            showToast(`เลข Lab ${confirmedLabId} ออกไปแล้วใน Google Sheet (${newRecord.fullName})`, 'warn');
+          }
+        } else if (!popupShownOnce) {
+          renderTicketView(newRecord, false);
+        } else {
+          // อัปเดตข้อมูลในป๊อปอัปเดิมโดยไม่เปิดป๊อปอัปซ้ำสองรอบ
+          const labEl = document.getElementById('ticket-lab-id');
+          if (labEl) labEl.textContent = newRecord.labId || '-';
+          const timeEl = document.getElementById('ticket-time');
+          if (timeEl) timeEl.textContent = newRecord.registeredAt || getThaiTimestamp();
+        }
+      }
+
+      if (!isReusingExistingLab) {
+        showToast(`ออกเลข Lab ${newRecord.labId} สำหรับ ${newRecord.fullName} เรียบร้อย`, 'success');
+      }
+    }
+
+    async function submitNewPatientFromModal(event) {
+      if (event) event.preventDefault();
+      const fullName = (document.getElementById('modal-new-name')?.value || '').trim();
+      const cid = normalizeCid(document.getElementById('modal-new-cid')?.value || '');
+      const age = (document.getElementById('modal-new-age')?.value || '').trim();
+      const contact = (document.getElementById('modal-new-contact')?.value || '').trim();
+      const tests =
+        typeof getSelectedTests === 'function'
+          ? getSelectedTests('modal-test')
+          : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'];
+
+      if (!fullName && !cid) {
+        showToast('กรุณากรอกชื่อ - นามสกุล หรือ เลขบัตรประชาชนอย่างน้อย 1 อย่าง', 'warn');
+        return;
+      }
+
+      closeNewPatientModal();
+      await issueLabAndSync({
+        fullName,
+        cid,
+        age,
+        address: '',
+        contact,
+        tests,
+        isNewPatient: true,
+      });
+    }
+
+    async function issueLabForTableRow(targetId) {
+      const target = appState.targetList.find((t) => String(t.id) === String(targetId));
+      if (!target) return;
+      const contact = (document.getElementById('kiosk-contact')?.value || '').trim() || target.contact;
+      const age = (document.getElementById('kiosk-age')?.value || '').trim() || target.age;
+      const tests =
+        typeof getSelectedTests === 'function'
+          ? getSelectedTests('kiosk-test')
+          : ['ไวรัสตับอักเสบบี (HBsAg)', 'ไวรัสตับอักเสบซี (Anti-HCV)'];
+
+      await issueLabAndSync({
+        fullName: target.fullName,
+        cid: target.cid,
+        age,
+        address: target.address,
+        contact,
+        tests,
+        isNewPatient: false,
+      });
+    }
+
+    function renderGsTargetsTable() {
+      const tbody = document.getElementById('gs-targets-tbody');
+      if (!tbody) return;
+
+      if (!appState.targetList || appState.targetList.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="4" class="py-6 px-4 text-center text-xs text-slate-500">
+              ยังไม่มีรายชื่อในระบบ — พิมพ์ชื่อหรือเลขบัตรด้านบนเพื่อลงทะเบียนและออกเลข Lab ${formatLabId(appState.nextSeq)} ได้ทันที
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = appState.targetList
+        .slice(0, 100)
+        .map((item) => {
+          const safeId = escapeHtml(item.id);
+          const safeName = escapeHtml(item.fullName);
+          const safeCid = escapeHtml(item.cid || '-');
+          const subMeta = [item.age ? `อายุ ${escapeHtml(item.age)} ปี` : '', item.address ? escapeHtml(item.address) : '']
+            .filter(Boolean)
+            .join(' • ');
+
+          const statusHtml = item.labId
+            ? `<span class="inline-flex items-center rounded-lg bg-emerald-100 px-2.5 py-1 font-mono text-xs font-bold text-emerald-800">${escapeHtml(item.labId)} (ออกแล้ว)</span>`
+            : `<span class="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">รอออกเลข Lab</span>`;
+
+          const btnText = item.labId ? 'ดูบัตรคิวเดิม' : 'ออกเลข Lab';
+          const btnStyle = item.labId
+            ? 'border border-emerald-600/35 bg-emerald-50/60 hover:bg-emerald-100 text-emerald-800'
+            : 'bg-teal-700 hover:bg-teal-800 text-white';
+
+          return `
+            <tr class="hover:bg-teal-50/40 transition">
+              <td class="py-2.5 px-3.5">
+                <div class="font-semibold text-slate-900">${safeName}</div>
+                ${subMeta ? `<div class="text-xs text-slate-500">${subMeta}</div>` : ''}
+              </td>
+              <td class="py-2.5 px-3.5 font-mono text-xs text-slate-700">${safeCid}</td>
+              <td class="py-2.5 px-3.5">${statusHtml}</td>
+              <td class="py-2.5 px-3.5 text-right">
+                <button
+                  type="button"
+                  onclick="issueLabForTableRow('${safeId}')"
+                  class="rounded-xl ${btnStyle} px-3 py-1.5 text-xs font-semibold transition"
+                >
+                  ${btnText}
+                </button>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function callGasJsonp(url, params = {}, timeoutMs = 15000) {
+      return new Promise((resolve) => {
+        if (!url || typeof document === 'undefined') {
+          resolve(null);
+          return;
+        }
+        const callbackName = `__gasJsonpCb_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+        const scriptEl = document.createElement('script');
+        let settled = false;
+
+        const cleanup = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            delete window[callbackName];
+          } catch (_) {
+            window[callbackName] = undefined;
+          }
+          if (scriptEl && scriptEl.parentNode) {
+            scriptEl.parentNode.removeChild(scriptEl);
+          }
+        };
+
+        const timer = setTimeout(() => {
+          cleanup();
+          resolve(null);
+        }, timeoutMs);
+
+        window[callbackName] = (responseData) => {
+          cleanup();
+          resolve(responseData || null);
+        };
+
+        try {
+          const separator = url.includes('?') ? '&' : '?';
+          const queryString = new URLSearchParams({
+            ...params,
+            callback: callbackName,
+            _t: String(Date.now()),
+          }).toString();
+          scriptEl.src = `${url}${separator}${queryString}`;
+          scriptEl.async = true;
+          scriptEl.onerror = () => {
+            cleanup();
+            resolve(null);
+          };
+          const parentTarget = document.head || document.body || document.documentElement;
+          parentTarget.appendChild(scriptEl);
+        } catch (_) {
+          cleanup();
+          resolve(null);
+        }
+      });
+    }
+
+    async function fastGetFromGas(gasUrl, params = {}, timeoutMs = 15000) {
+      if (!gasUrl) return { ok: false, reason: 'missing_url' };
+
+      if (activeFetchController) {
+        try {
+          activeFetchController.abort();
+        } catch (_) {}
+      }
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      activeFetchController = controller;
+
+      const separator = gasUrl.includes('?') ? '&' : '?';
+      const queryString = new URLSearchParams({
+        ...params,
+        _t: String(Date.now()),
+      }).toString();
+      const fullUrl = `${gasUrl}${separator}${queryString}`;
+
+      const fetchPromise = (async () => {
+        try {
+          const res = await fetch(fullUrl, {
+            method: 'GET',
+            cache: 'no-store',
+            redirect: 'follow',
+            signal: controller ? controller.signal : undefined,
+          });
+          if (!res || !res.ok) {
+            return { ok: false, reason: `http_${res ? res.status : 'no_response'}` };
+          }
+          const text = await res.text();
+          const trimmed = text.trim();
+          if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) {
+            return { ok: false, reason: 'html_response_check_access' };
+          }
+          const jsonpMatch = trimmed.match(/^[a-zA-Z0-9_$.]+\(([\s\S]*)\);?$/);
+          const rawJson = jsonpMatch ? jsonpMatch[1] : trimmed;
+          let data = null;
+          try {
+            data = JSON.parse(rawJson);
+          } catch (_) {
+            return { ok: false, reason: 'invalid_json' };
+          }
+          if (data && typeof data === 'object' && data.ok) {
+            return data;
+          }
+          return {
+            ok: false,
+            reason: (data && data.error) ? `gas_error:${data.error}` : 'invalid_payload',
+          };
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            return { ok: false, reason: 'aborted' };
+          }
+          return { ok: false, reason: 'fetch_error' };
+        }
+      })();
+
+      const jsonpPromise = callGasJsonp(gasUrl, params, timeoutMs).then((res) => {
+        if (res && res.ok) return res;
+        return { ok: false, reason: 'jsonp_failed' };
+      });
+
+      return new Promise((resolve) => {
+        let resolved = false;
+        let finishedCount = 0;
+        let lastReason = 'timeout';
+
+        const handleCandidate = (result) => {
+          if (resolved) return;
+          if (result && result.ok) {
+            resolved = true;
+            if (controller) {
+              try {
+                controller.abort();
+              } catch (_) {}
+            }
+            resolve(result);
+            return;
+          }
+          if (result && result.reason && result.reason !== 'aborted') {
+            lastReason = result.reason;
+          }
+          finishedCount += 1;
+          if (finishedCount >= 2) {
+            resolved = true;
+            resolve({ ok: false, reason: lastReason });
+          }
+        };
+
+        fetchPromise.then(handleCandidate);
+        jsonpPromise.then(handleCandidate);
+      });
+    }
+
+    async function loadTargetListFromGas(manualRefresh = false, retryCount = 0) {
+      const runId = ++activeLoadRunId;
+      const gasUrl = getGasWebAppUrl();
+      if (!gasUrl) {
+        updateGasBadge('โหมดออฟไลน์ (LocalStorage)', 'offline');
+        return;
+      }
+
+      updateGasBadge(retryCount > 0 ? 'กำลังลองเชื่อมต่อ GS อีกครั้ง...' : 'กำลังดึงข้อมูลจาก GS...', 'syncing');
+      const params = {
+        action: 'getTargets',
+        dateKey: getTodayDateKey(),
+      };
+      if (manualRefresh || retryCount > 0) params.refresh = '1';
+
+      const data = await fastGetFromGas(gasUrl, params, 15000);
+      if (runId !== activeLoadRunId) return;
+
+      if (!data || !data.ok) {
+        const reason = data && data.reason ? data.reason : 'timeout';
+        if (retryCount < 1 && reason !== 'html_response_check_access') {
+          return loadTargetListFromGas(manualRefresh, retryCount + 1);
+        }
+
+        if (reason === 'html_response_check_access') {
+          updateGasBadge('GS ส่งหน้าล็อกอิน (ตรวจสิทธิ์ Anyone)', 'offline');
+          if (manualRefresh) {
+            showToast('Google Sheet ส่งหน้า HTML กลับมา กรุณาตั้งค่า Deploy เป็น Execute as: Me และ Who has access: Anyone', 'warn');
+          }
+        } else {
+          updateGasBadge('ใช้ข้อมูลในเครื่อง (GS ไม่ตอบสนอง)', 'offline');
+          if (manualRefresh) {
+            showToast(`ดึงข้อมูลจาก GS ไม่สำเร็จ (${reason}) กรุณาตรวจสอบว่า Deploy เวอร์ชันล่าสุดและตั้งค่า Anyone แล้ว`, 'warn');
+          }
+        }
+        return;
+      }
+
+      if (data.sheetName) {
+        appState.activeSheetName = String(data.sheetName);
+      }
+
+      const incomingTargets = Array.isArray(data.targets) ? data.targets : [];
+      const incomingRecords = Array.isArray(data.records) ? data.records : incomingTargets;
+
+      const normalizedTargets = incomingTargets
+        .map((row, idx) => normalizeTargetItem(row, idx))
+        .filter(Boolean);
+      const normalizedRecords = incomingRecords
+        .map((row, idx) => normalizeRecordItem(row, idx))
+        .filter(Boolean);
+
+      appState.targetList = normalizedTargets;
+      appState.records = normalizedRecords;
+
+      if (typeof data.nextSeq === 'number' && data.nextSeq >= START_LAB_SEQ) {
+        appState.nextSeq = data.nextSeq;
+      }
+
+      persistLocalState();
+      updateGasBadge(
+        data.fromCache ? `เชื่อมต่อ GS แล้ว (${normalizedTargets.length} รายชื่อ • Cache)` : `เชื่อมต่อ GS แล้ว (${normalizedTargets.length} รายชื่อ)`,
+        'connected'
+      );
+
+      if (manualRefresh) {
+        showToast(`อัปเดตข้อมูลจาก Google Sheet แล้ว (${normalizedTargets.length} รายการ)`, 'success');
+      }
+    }
+
+    function syncAllFromGas(manual = true) {
+      return loadTargetListFromGas(manual);
+    }
+
+    function getLoggedInUser() {
+      try {
+        const raw = sessionStorage.getItem(STORAGE_KEYS.AUTH_USER);
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function applyAuthUI() {
+      const user = getLoggedInUser();
+      const loginModal = document.getElementById('login-modal');
+      const userBadge = document.getElementById('current-user-badge');
+      const logoutBtn = document.getElementById('logout-btn');
+
+      if (user && user.username) {
+        if (loginModal) loginModal.classList.add('hidden');
+        if (userBadge) {
+          userBadge.textContent = `👤 ${user.displayName || user.username}`;
+          userBadge.classList.remove('hidden');
+        }
+        if (logoutBtn) logoutBtn.classList.remove('hidden');
+      } else {
+        if (loginModal) loginModal.classList.remove('hidden');
+        if (userBadge) userBadge.classList.add('hidden');
+        if (logoutBtn) logoutBtn.classList.add('hidden');
+      }
+    }
+
+    async function handleLoginSubmit(event) {
+      if (event) event.preventDefault();
+      const username = (document.getElementById('login-username')?.value || '').trim();
+      const password = (document.getElementById('login-password')?.value || '').trim();
+      const errorBox = document.getElementById('login-error-box');
+      const submitBtn = document.getElementById('login-submit-btn');
+
+      if (errorBox) errorBox.classList.add('hidden');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'กำลังตรวจสอบ...';
+      }
+
+      try {
+        const gasUrl = getGasWebAppUrl();
+        const res = await fastGetFromGas(gasUrl, {
+          action: 'login',
+          username,
+          password,
+        }, 15000);
+
+        if (res && res.ok && res.user) {
+          sessionStorage.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(res.user));
+          applyAuthUI();
+          showToast(`ยินดีต้อนรับ ${res.user.displayName || res.user.username}`, 'success');
+          loadTargetListFromGas(true);
+        } else {
+          const isLocalAdminFallback =
+            username.toLowerCase() === 'admin' &&
+            password === '1234' &&
+            (!res || (res.reason && !res.reason.startsWith('gas_error:')));
+
+          if (isLocalAdminFallback) {
+            const fallbackUser = { username: 'admin', displayName: 'ผู้ดูแลระบบ (Local)', role: 'Admin' };
+            sessionStorage.setItem(STORAGE_KEYS.AUTH_USER, JSON.stringify(fallbackUser));
+            applyAuthUI();
+            showToast('เข้าสู่ระบบด้วยบัญชีเริ่มต้น (admin) เนื่องจาก GS ยังไม่ตอบสนอง', 'warn');
+            loadTargetListFromGas(true);
+            return;
+          }
+
+          let errMsg = 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง';
+          if (res && res.reason && res.reason.startsWith('gas_error:')) {
+            errMsg = res.reason.replace('gas_error:', '');
+          } else if (res && res.error) {
+            errMsg = res.error;
+          } else if (res && res.reason === 'html_response_check_access') {
+            errMsg = 'GS ส่งหน้า HTML กลับมา กรุณาตรวจสอบสิทธิ์ Deploy เป็น Anyone';
+          } else if (res && res.reason) {
+            errMsg = `เชื่อมต่อ Google Sheet ไม่สำเร็จ (${res.reason}) — ลองเข้าด้วย admin / 1234 หรือตรวจ Deploy New version`;
+          }
+          if (errorBox) {
+            errorBox.textContent = errMsg;
+            errorBox.classList.remove('hidden');
+          }
+        }
+      } catch (_) {
+        if (errorBox) {
+          errorBox.textContent = 'ไม่สามารถเชื่อมต่อ Google Sheet เพื่อตรวจสอบสิทธิ์ได้';
+          errorBox.classList.remove('hidden');
+        }
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'เข้าสู่ระบบ';
+        }
+      }
+    }
+
+    function logoutUser() {
+      try {
+        sessionStorage.removeItem(STORAGE_KEYS.AUTH_USER);
+      } catch (_) {}
+      const passEl = document.getElementById('login-password');
+      if (passEl) passEl.value = '';
+      applyAuthUI();
+      showToast('ออกจากระบบเรียบร้อยแล้ว', 'info');
+    }
+
+    function toggleLoginPasswordVisibility() {
+      const passEl = document.getElementById('login-password');
+      const eyeEl = document.getElementById('login-password-eye');
+      if (!passEl) return;
+      const isHidden = passEl.type === 'password';
+      passEl.type = isHidden ? 'text' : 'password';
+      if (eyeEl) eyeEl.textContent = isHidden ? '🙈' : '👁️';
+    }
+
+    function exportLabRecordsToExcel() {
+      const sourceList = appState.records && appState.records.length ? appState.records : appState.targetList;
+      const issued = (sourceList || []).filter((r) => Boolean(r && String(r.labId || '').trim()));
+
+      if (!issued.length) {
+        showToast('ยังไม่มีรายชื่อที่มีเลข Lab สำหรับส่งออก Excel', 'warn');
+        return;
+      }
+
+      const headers = ['เลข Lab', 'ชื่อ - สกุล', 'เลขบัตรประชาชน', 'อายุ', 'ที่อยู่', 'การติดต่อ / แจ้งผล', 'รายการตรวจ', 'เวลาลงทะเบียน'];
+      const escapeCsv = (val) => {
+        const s = String(val ?? '').replace(/"/g, '""');
+        return `"${s}"`;
+      };
+
+      const rows = issued.map((r) => [
+        escapeCsv(r.labId),
+        escapeCsv(r.fullName),
+        escapeCsv(r.cid ? `'${r.cid}` : ''),
+        escapeCsv(r.age),
+        escapeCsv(r.address),
+        escapeCsv(r.contact),
+        escapeCsv(Array.isArray(r.tests) ? r.tests.join(', ') : r.tests),
+        escapeCsv(r.registeredAt),
+      ]);
+
+      const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows.map((row) => row.join(','))].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `HEP69_Lab_Records_${getTodayDateKey()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast(`ส่งออกรายชื่อที่มีเลข Lab แล้วจำนวน ${issued.length} รายการ`, 'success');
+    }
+
+    document.addEventListener('click', (event) => {
+      const popup = document.getElementById('target-match-popup');
+      const filterInput = document.getElementById('target-filter');
+      if (!popup || popup.classList.contains('hidden')) return;
+      if (popup.contains(event.target) || (filterInput && filterInput.contains(event.target))) {
+        return;
+      }
+      if (event.target && event.target.closest('button[onclick="toggleAllTargetsPopup()"]')) {
+        return;
+      }
+      hideTargetMatchPopup();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      loadLocalState();
+      updateTargetCountLabel();
+      refreshNextLabPreview();
+      renderGsTargetsTable();
+      applyAuthUI();
+      if (getLoggedInUser()) {
+        loadTargetListFromGas(true);
+      }
+    });
+  </script>
+</body>
+</html>
